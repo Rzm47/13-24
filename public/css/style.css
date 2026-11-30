@@ -141,6 +141,11 @@ input.shake { animation: shake .4s; border-color: var(--danger); }
 .plist .you { color: var(--gold); }
 .plist li.off { opacity: .55; }
 .plist li.empty { border-style: dashed; background: transparent; color: var(--muted); justify-content: center; animation: none; }
+.plist li.empty { flex-wrap: wrap; row-gap: 8px; }
+.btn.small { min-height: 36px; padding: .25em .85em; font-size: .9rem; gap: .4em; }
+.plist .tag { display: inline-flex; align-items: center; gap: .25em; }
+.plist .tag .ic { width: 1em; height: 1em; }
+.avatar.bot .ic { width: 62%; height: 62%; stroke-width: 2.2; }
 .host-panel { display: flex; flex-direction: column; gap: 10px; }
 .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; background: var(--panel); border: 1px solid var(--panel-line); border-radius: 14px; }
 select { min-height: 40px; background: rgba(0,0,0,.35); border: 1px solid var(--panel-line); border-radius: 10px; padding: .3em .6em; }
@@ -231,23 +236,21 @@ select option { color: #000; }
   color: var(--ink); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 .card.s1, .card.s2 { color: var(--red); }
-.card .corner { position: absolute; display: flex; flex-direction: column; align-items: center; font-weight: 800; letter-spacing: -.04em; pointer-events: none; }
-.card .corner.tl { top: .2em; left: .17em; }
-.card .corner.br { right: .17em; bottom: .2em; transform: rotate(180deg); }
-.card.r10 .corner b { font-size: .92em; letter-spacing: -.16em; margin-inline-end: .16em; }
-.card .corner b { font-size: 1.1em; font-weight: 800; }
-.card .corner svg { width: .86em; height: .86em; fill: currentColor; margin-top: .06em; }
+.card .corner { position: absolute; display: flex; flex-direction: column; align-items: center; font-weight: 800; letter-spacing: -.04em; pointer-events: none; direction: ltr; }
+.card .corner.tl { top: .2em; left: .2em; }
+.card .corner.br { right: .2em; bottom: .2em; } /* non tourné : un 6 ne doit pas se lire 9 */
+.card .corner b { font-size: 1.32em; font-weight: 800; }
+.card.r10 .corner b { font-size: 1.12em; letter-spacing: -.14em; margin-inline-end: .14em; }
+.card .corner .ic { display: block; width: .9em; height: .9em; }
 .card .mid { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
-.card .mid svg { width: 1.9em; height: 1.9em; fill: currentColor; opacity: .92; }
-.card .mid .face {
-  width: 1.7em; height: 1.7em; border-radius: 50%; display: grid; place-items: center; position: relative;
-  font-size: 1.15em; font-weight: 800; border: .09em solid currentColor; background: color-mix(in srgb, currentColor 9%, white);
-}
-.card .mid .face svg { position: absolute; width: .55em; height: .55em; right: -.1em; bottom: -.1em; opacity: 1; filter: drop-shadow(0 0 .08em #fff); }
-.card.ace .mid svg { width: 2.4em; height: 2.4em; }
+.card .mid svg { width: 2em; height: 2em; fill: currentColor; opacity: .94; }
+.card.ace .mid svg { width: 2.5em; height: 2.5em; }
+/* figures : même grand symbole, dans un médaillon discret pour les distinguer d'un coup d'œil */
+.card.fc .mid::before { content: ""; position: absolute; width: 2.15em; height: 2.15em; border-radius: 50%; border: .08em solid currentColor; background: color-mix(in srgb, currentColor 8%, white); opacity: .75; }
+.card.fc .mid svg { position: relative; width: 1.45em; height: 1.45em; }
 .card.joker { color: #6a2fc2; background: linear-gradient(160deg, #fff, #f1e9ff 60%, #e3d4fb); }
-.card.joker .jk { position: absolute; top: .22em; left: 50%; transform: translateX(-50%); writing-mode: horizontal-tb; font-size: .62em; font-weight: 900; letter-spacing: .08em; opacity: .85; }
-.card.joker .mid svg { fill: #8a45e8; }
+.card.joker .jk { position: absolute; top: 61%; left: 50%; transform: translateX(-50%); font-size: .5em; font-weight: 900; letter-spacing: .1em; opacity: .85; direction: ltr; }
+.card.joker .mid svg { fill: #8a45e8; width: 1.7em; height: 1.7em; margin-top: -.55em; }
 .card.joker .mid::after { content: ""; position: absolute; width: 70%; height: 70%; border-radius: 50%; background: radial-gradient(circle, rgba(255,214,102,.55), transparent 70%); z-index: -1; }
 .four-color .card.s3 { color: #1c8a45; }
 .four-color .card.s2 { color: #1f62c4; }
