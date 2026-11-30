@@ -1,0 +1,9 @@
+# Déploiement en un clic sur Render (offre gratuite) : https://render.com
+services:
+  - type: web
+    name: jeu-13-24
+    runtime: node
+    plan: free
+    buildCommand: "echo aucune dépendance à installer"
+    startCommand: node server/index.js
+    healthCheckPath: /healthz

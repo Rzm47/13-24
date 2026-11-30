@@ -1,0 +1,13 @@
+{
+  "name": "jeu-13-24",
+  "version": "1.0.0",
+  "description": "13-24 : variante de Rami en ligne pour 2 à 6 joueurs (FR / AR / EN). Aucune dépendance.",
+  "private": true,
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/rules.test.js test/server.test.js"
+  },
+  "engines": { "node": ">=18" },
+  "license": "UNLICENSED"
+}
