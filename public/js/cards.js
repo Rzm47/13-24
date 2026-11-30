@@ -40,28 +40,24 @@
   const icon = (name, cls = 'ic') => svgUse('i-' + name, cls);
   const suitIcon = (suit) => svgUse('suit-' + suit);
 
+  /* Coin : le rang seul ; le grand symbole du centre indique la couleur (pas de petit symbole : trop à l'étroit). */
   function corner(pos, c, label) {
     if (c.joker) return h('span', { class: 'corner ' + pos }, icon('star', 'ic fill'));
-    return h('span', { class: 'corner ' + pos }, h('b', null, label), suitIcon(c.suit));
+    return h('span', { class: 'corner ' + pos }, h('b', null, label));
   }
 
   function cardEl(id, extra) {
     const c = Rules.card(id);
     const label = c.joker ? '' : I18n.rank(c.rank);
     const el = h('div', {
-      class: 'card ' + (c.joker ? 'joker' : 's' + c.suit + (c.rank === 1 ? ' ace' : '') + (c.rank === 10 ? ' r10' : '')),
+      class: 'card ' + (c.joker ? 'joker' : 's' + c.suit + (c.rank === 1 ? ' ace' : '') + (c.rank >= 11 ? ' fc' : '') + (c.rank === 10 ? ' r10' : '')),
       dataset: { id: String(id) },
       role: 'img',
       'aria-label': I18n.cardName(id),
     });
     el.append(corner('tl', c, label));
-    if (c.joker) {
-      el.append(h('span', { class: 'jk' }, 'JOKER'), h('span', { class: 'mid' }, icon('star', 'ic fill')));
-    } else if (c.rank >= 11) {
-      el.append(h('span', { class: 'mid' }, h('span', { class: 'face' }, label, suitIcon(c.suit))));
-    } else {
-      el.append(h('span', { class: 'mid' }, suitIcon(c.suit)));
-    }
+    if (c.joker) el.append(h('span', { class: 'jk' }, 'JOKER'), h('span', { class: 'mid' }, icon('star', 'ic fill')));
+    else el.append(h('span', { class: 'mid' }, suitIcon(c.suit)));
     el.append(corner('br', c, label));
     if (extra) el.classList.add(...extra.split(' '));
     return el;

@@ -3,10 +3,10 @@
  * Une seule source de vérité : ce que le client affiche comme « valide » est exactement
  * ce que le serveur validera.
  *
- * Cartes : identifiants 0..105
+ * Cartes : identifiants 0..107
  *   0..51    premier jeu de 52 (couleur = floor(i/13), valeur = i%13 + 1)
  *   52..103  second jeu de 52
- *   104,105  les deux jokers
+ *   104..107 les jokers (0 à 4 selon le réglage du chef de table ; 2 par défaut)
  * Couleurs : 0 = pique, 1 = cœur, 2 = carreau, 3 = trèfle
  * Valeurs  : 1 = As … 11 = Valet, 12 = Dame, 13 = Roi
  */
@@ -16,20 +16,29 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const DECK_SIZE = 106;
+  const BASE_DECK = 104;      // deux jeux de 52 cartes, sans joker
+  const DEFAULT_JOKERS = 2;
+  const MAX_JOKERS = 4;
+  const DECK_SIZE = BASE_DECK + MAX_JOKERS; // taille de la table des cartes (jokers inclus)
   const HAND_SIZE = 13;
   const ELIMINATION = 24;
   const MAX_PENALTY = 13;
 
   const CARDS = [];
   for (let id = 0; id < DECK_SIZE; id++) {
-    if (id >= 104) CARDS.push({ id, joker: true, suit: -1, rank: 0 });
+    if (id >= BASE_DECK) CARDS.push({ id, joker: true, suit: -1, rank: 0 });
     else {
       const i = id % 52;
       CARDS.push({ id, joker: false, suit: Math.floor(i / 13), rank: (i % 13) + 1 });
     }
   }
   const card = (id) => CARDS[id];
+
+  /** Identifiants des cartes d'un paquet avec `jokers` jokers (0..4). */
+  function deckIds(jokers) {
+    const j = Number.isInteger(jokers) ? Math.max(0, Math.min(MAX_JOKERS, jokers)) : DEFAULT_JOKERS;
+    return Array.from({ length: BASE_DECK + j }, (_, i) => i);
+  }
 
   /* ------------------------------------------------------------------ */
   /*  Combinaisons                                                        */
@@ -199,6 +208,23 @@
     return out;
   }
 
+  /**
+   * Pour une main de 14 cartes : évalue chaque défausse possible. Pour la carte `discard`
+   * retirée, `leftover` = cartes non combinées parmi les 13 restantes, `melds` = les
+   * combinaisons, `franche` = une tierce franche est présente. Sans franche, l'arrangement est
+   * donné « à titre indicatif » (comme `arrange`). Sert à l'IA des bots.
+   */
+  function discardOptions(ids) {
+    if (ids.length !== HAND_SIZE + 1) return [];
+    const S = makeSolver(ids);
+    return ids.map((id, i) => {
+      const rem = S.full ^ (1 << i);
+      const franche = S.best(rem, false) < Infinity;
+      const built = S.build(rem, !franche);
+      return { discard: id, franche, leftover: built.leftover, melds: built.melds };
+    });
+  }
+
   /* ------------------------------------------------------------------ */
   /*  Disposition de la main                                              */
   /* ------------------------------------------------------------------ */
@@ -282,9 +308,9 @@
   }
 
   return {
-    DECK_SIZE, HAND_SIZE, ELIMINATION, MAX_PENALTY,
-    card, CARDS,
-    analyzeMeld, arrange, penaltyOf, closeCandidates,
+    BASE_DECK, DEFAULT_JOKERS, MAX_JOKERS, DECK_SIZE, HAND_SIZE, ELIMINATION, MAX_PENALTY,
+    card, CARDS, deckIds,
+    analyzeMeld, arrange, penaltyOf, closeCandidates, discardOptions,
     layoutBySuit, layoutByRank, layoutAuto, sortRun,
     shuffle,
   };

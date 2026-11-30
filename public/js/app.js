@@ -51,6 +51,7 @@
 
   function avatar(p, seat) {
     const name = p ? p.name : '?';
+    if (p && p.bot) return h('div', { class: 'avatar bot av' + (seat % 6), title: t('bot') }, icon('bot'));
     return h('div', { class: 'avatar av' + (seat % 6) }, Array.from(name)[0].toUpperCase());
   }
 
@@ -584,27 +585,45 @@
     $('#lobby-code').textContent = st.room;
     const list = $('#lobby-players');
     const rows = st.players.map((p, i) => {
-      const li = h('li', { class: p.connected ? '' : 'off' },
+      const removeBtn = isHost && p.id !== st.you
+        ? h('button', {
+          class: 'icon-btn', type: 'button', 'aria-label': p.bot ? t('bot.remove') : t('kick'),
+          onclick: p.bot ? () => Net.send({ t: 'kick', id: p.id }) : () => confirmDialog(t('kick.confirm', { name: p.name }), t('kick'), () => Net.send({ t: 'kick', id: p.id })),
+        }, icon('x'))
+        : null;
+      return h('li', { class: p.connected ? '' : 'off' },
         avatar(p, i),
         h('span', { class: 'name' }, p.name, p.id === st.you ? h('span', { class: 'you' }, ' · ' + t('you')) : null),
+        p.bot ? h('span', { class: 'tag' }, icon('bot'), ' ', t('bot')) : null,
         p.id === st.host ? h('span', { class: 'tag', title: t('host') }, icon('crown', 'ic fill'), ' ', t('host')) : null,
         !p.connected ? h('span', { class: 'tag' }, icon('wifi-off'), ' ', t('offline')) : null,
-        isHost && p.id !== st.you ? h('button', { class: 'icon-btn', type: 'button', 'aria-label': t('kick'), onclick: () => confirmDialog(t('kick.confirm', { name: p.name }), t('kick'), () => Net.send({ t: 'kick', id: p.id })) }, icon('x')) : null);
-      return li;
+        removeBtn);
     });
-    if (st.players.length < 6) rows.push(h('li', { class: 'empty' }, t('lobby.waiting')));
+    if (st.players.length < 6) {
+      rows.push(h('li', { class: 'empty' },
+        h('span', null, t('lobby.waiting')),
+        isHost ? h('button', { class: 'btn small', id: 'btn-add-bot', type: 'button', onclick: () => Net.send({ t: 'addBot' }) }, icon('plus'), ' ', t('bot.add')) : null));
+    }
     list.replaceChildren(...rows);
 
     const panel = $('#lobby-host');
     const timerOpts = [0, 30, 60, 90, 120];
+    const jokerOpts = [0, 1, 2, 3, 4];
+    const timerTxt = st.settings.timer ? t('timer.s', { n: st.settings.timer }) : t('timer.off');
+    const jokerRow = (control) => h('div', { class: 'setting-row' }, h('span', null, icon('star', 'ic fill'), ' ', t('jokers')), control);
     if (isHost) {
       const sel = h('select', { id: 'sel-timer', 'aria-label': t('timer') }, timerOpts.map((v) => h('option', { value: v, selected: st.settings.timer === v }, v ? t('timer.s', { n: v }) : t('timer.off'))));
       sel.addEventListener('change', () => Net.send({ t: 'settings', timer: Number(sel.value) }));
+      const selJ = h('select', { id: 'sel-jokers', 'aria-label': t('jokers') }, jokerOpts.map((v) => h('option', { value: v, selected: st.settings.jokers === v }, v ? String(v) : t('jokers.none'))));
+      selJ.addEventListener('change', () => Net.send({ t: 'settings', jokers: Number(selJ.value) }));
       panel.replaceChildren(
         h('div', { class: 'setting-row' }, h('span', null, icon('clock'), ' ', t('timer')), sel),
+        jokerRow(selJ),
         h('button', { class: 'btn primary big', type: 'button', disabled: st.players.length < 2, onclick: () => { Snd.unlock(); Net.send({ t: 'start' }); } }, t('start')));
     } else {
-      panel.replaceChildren(h('div', { class: 'setting-row' }, h('span', null, icon('clock'), ' ', t('timer')), h('b', null, st.settings.timer ? t('timer.s', { n: st.settings.timer }) : t('timer.off'))));
+      panel.replaceChildren(
+        h('div', { class: 'setting-row' }, h('span', null, icon('clock'), ' ', t('timer')), h('b', null, timerTxt)),
+        jokerRow(h('b', null, st.settings.jokers ? String(st.settings.jokers) : t('jokers.none'))));
     }
     $('#lobby-hint').textContent = isHost
       ? (st.players.length < 2 ? t('lobby.needTwo') : t('lobby.ready'))
@@ -721,7 +740,7 @@
     dc.setAttribute('aria-label', t('pile.discard'));
 
     S.els.pileLabel.textContent = t('pile.draw');
-    S.els.discardLabel.textContent = st.offered ? t('pile.discardOf', { name: nameOf(st.offered.by) }) : t('pile.discard');
+    S.els.discardLabel.textContent = st.offered && st.offered.by ? t('pile.discardOf', { name: nameOf(st.offered.by) }) : t('pile.discard');
   }
 
   function coachInfo() {
