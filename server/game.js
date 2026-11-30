@@ -5,12 +5,18 @@
  */
 const crypto = require('crypto');
 const Rules = require('../public/js/rules.js');
+const Bot = require('./bot');
 
 const MAX_PLAYERS = 6;
 const MIN_PLAYERS = 2;
 const TIMERS = [0, 30, 60, 90, 120];
 const GRACE_DISCONNECT_MS = Number(process.env.T1324_GRACE_MS) || 15000; // un joueur déconnecté pendant son tour est « joué » automatiquement
 const LOBBY_GRACE_MS = 20000;
+const BOT_NAMES = ['Nour', 'Sami', 'Lina', 'Yanis', 'Inès', 'Karim', 'Maya', 'Adam', 'Salma', 'Walid'];
+const BOT_DRAW_MS = [1100, 2000];     // le bot « réfléchit » avant de piocher…
+const BOT_DISCARD_MS = [900, 1600];   // …puis avant de défausser, pour qu'on puisse suivre
+const BOT_FACTOR = process.env.T1324_BOT_FACTOR !== undefined ? Number(process.env.T1324_BOT_FACTOR) : 1; // 0 = instantané (tests)
+const NEXT_ROUND_BOTS_MS = 6000;      // il ne reste que des bots : on enchaîne la manche suivante
 const rndInt = (n) => crypto.randomInt(n);
 
 function cleanName(raw, fallback) {
@@ -28,7 +34,7 @@ class Room {
     this.players = [];
     this.hostId = null;
     this.phase = 'lobby'; // lobby | playing | roundEnd | gameOver
-    this.settings = { timer: 0 };
+    this.settings = { timer: 0, jokers: Rules.DEFAULT_JOKERS };
     this.round = 0;
     this.starter = -1;
     this.turn = -1;
@@ -45,6 +51,8 @@ class Room {
     this.seq = 0;
     this.nextPid = 1;
     this.timerHandle = null;
+    this.botHandle = null;
+    this.nextHandle = null;
     this.createdAt = Date.now();
     this.lastActivity = Date.now();
   }
@@ -56,10 +64,18 @@ class Room {
     let name = base;
     let k = 2;
     while (this.players.some((p) => p.name === name)) name = `${base} (${k++})`;
-    const p = {
+    const p = this.makePlayer(name);
+    this.players.push(p);
+    if (!this.hostId) this.hostId = p.id;
+    return p;
+  }
+
+  makePlayer(name) {
+    return {
       id: `p${this.nextPid++}`,
       token: crypto.randomBytes(16).toString('hex'),
       name,
+      bot: false,
       ws: null,
       connected: false,
       disconnectedAt: 0,
@@ -72,8 +88,17 @@ class Room {
       lastDrawn: null,
       removeTimer: null,
     };
+  }
+
+  /** Ajoute un joueur contrôlé par le serveur (toujours « connecté »). */
+  addBot() {
+    const used = new Set(this.players.map((q) => q.name));
+    const free = BOT_NAMES.filter((n) => !used.has(n));
+    const name = free.length ? free[rndInt(free.length)] : `Bot ${this.nextPid}`;
+    const p = this.makePlayer(name);
+    p.bot = true;
+    p.connected = true;
     this.players.push(p);
-    if (!this.hostId) this.hostId = p.id;
     return p;
   }
 
@@ -81,7 +106,8 @@ class Room {
   byToken(tok) { return this.players.find((p) => p.token === tok); }
   seatOf(p) { return this.players.indexOf(p); }
   active() { return this.players.filter((p) => !p.eliminated); }
-  connectedCount() { return this.players.filter((p) => p.connected).length; }
+  connectedCount() { return this.players.filter((p) => p.connected && !p.bot).length; }
+  /** Aucun humain connecté (les bots seuls ne font pas vivre une salle). */
   isEmpty() { return this.connectedCount() === 0; }
 
   attach(p, ws) {
@@ -90,7 +116,7 @@ class Room {
     p.ws = ws;
     p.connected = true;
     this.lastActivity = Date.now();
-    if (this.phase === 'playing') this.armTimer();
+    if (this.phase === 'playing') { this.armTimer(); this.scheduleBot(); }
     this.push();
   }
 
@@ -128,7 +154,7 @@ class Room {
       }
     }
     if (this.hostId === p.id) {
-      const next = this.players.find((q) => q !== p && q.connected && !q.left) || this.players.find((q) => q !== p && !q.left);
+      const next = this.players.find((q) => q !== p && !q.bot && q.connected && !q.left) || this.players.find((q) => q !== p && !q.bot && !q.left);
       this.hostId = next ? next.id : null;
     }
     if (this.phase === 'playing') {
@@ -160,6 +186,7 @@ class Room {
       case 'next': return this.onNext(p);
       case 'rematch': return this.onRematch(p);
       case 'kick': return this.onKick(p, msg.id);
+      case 'addBot': return this.onAddBot(p);
       case 'sync': return this.push([], p);
       default: return this.err(p, 'bad_message');
     }
@@ -167,8 +194,22 @@ class Room {
 
   onSettings(p, msg) {
     if (p.id !== this.hostId || this.phase !== 'lobby') return this.err(p, 'not_host');
-    const t = Number(msg.timer);
-    if (TIMERS.includes(t)) this.settings.timer = t;
+    if (msg.timer !== undefined) {
+      const t = Number(msg.timer);
+      if (TIMERS.includes(t)) this.settings.timer = t;
+    }
+    if (msg.jokers !== undefined) {
+      const j = Number(msg.jokers);
+      if (Number.isInteger(j) && j >= 0 && j <= Rules.MAX_JOKERS) this.settings.jokers = j;
+    }
+    this.push();
+  }
+
+  onAddBot(p) {
+    if (p.id !== this.hostId) return this.err(p, 'not_host');
+    if (this.phase !== 'lobby') return this.err(p, 'bad_phase');
+    if (this.players.length >= MAX_PLAYERS) return this.err(p, 'room_full');
+    this.addBot();
     this.push();
   }
 
@@ -252,7 +293,7 @@ class Room {
     for (const q of this.players) {
       q.score = 0; q.eliminated = false; q.left = false; q.hand = []; q.layout = []; q.ready = false; q.lastDrawn = null;
     }
-    if (!this.players.find((q) => q.id === this.hostId)) this.hostId = this.players[0] ? this.players[0].id : null;
+    if (!this.players.find((q) => q.id === this.hostId)) { const h = this.players.find((q) => !q.bot); this.hostId = h ? h.id : null; }
     this.phase = 'lobby';
     this.round = 0;
     this.history = [];
@@ -298,7 +339,9 @@ class Room {
 
   startRound() {
     clearTimeout(this.timerHandle);
-    const deck = Rules.shuffle([...Array(Rules.DECK_SIZE).keys()], rndInt);
+    clearTimeout(this.botHandle);
+    clearTimeout(this.nextHandle);
+    const deck = Rules.shuffle(Rules.deckIds(this.settings.jokers), rndInt);
     const act = this.active();
     for (const p of act) {
       p.hand = deck.splice(0, Rules.HAND_SIZE);
@@ -306,9 +349,11 @@ class Room {
       p.ready = false;
       p.lastDrawn = null;
     }
+    // Comme à la table : la première carte du talon est retournée sur la défausse.
+    // Le premier joueur peut la prendre, ou piocher (elle est alors écartée).
+    this.offered = { card: deck.pop(), by: null };
     this.pile = deck;
     this.dead = [];
-    this.offered = null;
     this.result = null;
     this.roundPens = {};
     this.round += 1;
@@ -337,6 +382,7 @@ class Room {
     this.turnStartedAt = Date.now();
     this.deadline = this.settings.timer > 0 ? this.turnStartedAt + this.settings.timer * 1000 : null;
     this.armTimer();
+    this.scheduleBot();
   }
 
   advanceTurn() {
@@ -371,6 +417,45 @@ class Room {
     this._discard(p, card, ev);
     ev.push({ e: 'autoplay', by: p.id });
     this.push(ev);
+  }
+
+  /* ---- bots ---- */
+
+  /** Si c'est au tour d'un bot, programme sa prochaine action (piocher, puis défausser/fermer). */
+  scheduleBot() {
+    clearTimeout(this.botHandle);
+    this.botHandle = null;
+    if (this.phase !== 'playing') return;
+    const p = this.players[this.turn];
+    if (!p || !p.bot || p.eliminated || this.isEmpty()) return; // personne ne regarde : on attend
+    const [lo, hi] = this.turnPhase === 'draw' ? BOT_DRAW_MS : BOT_DISCARD_MS;
+    this.botHandle = setTimeout(() => this.botStep(p), (lo + rndInt(hi - lo)) * BOT_FACTOR);
+    this.botHandle.unref();
+  }
+
+  botStep(p) {
+    this.botHandle = null;
+    if (this.phase !== 'playing' || this.players[this.turn] !== p || p.eliminated || this.isEmpty()) return;
+    try {
+      const ev = [];
+      if (this.turnPhase === 'draw') {
+        const from = Bot.chooseDraw(p.hand, this.offered ? this.offered.card : null);
+        if (!this._draw(p, from, ev)) return;
+        this.push(ev);
+        this.scheduleBot(); // la défausse viendra un instant plus tard
+        return;
+      }
+      const move = Bot.chooseDiscard(p.hand);
+      if (move.close) {
+        const arr = Rules.arrange(p.hand.filter((id) => id !== move.discard));
+        if (arr.admitted && arr.leftover.length === 0) return this.endRound(p, move.discard, arr);
+      }
+      this._discard(p, move.discard, ev);
+      this.push(ev);
+    } catch (e) {
+      console.error('[bot]', e && e.stack || e);
+      this.autoplay(); // filet de sécurité : le tour est joué quand même
+    }
   }
 
   /* ---- primitives (mutent l'état, ajoutent des évènements) ---- */
@@ -440,7 +525,8 @@ class Room {
     this.history.push({ round: this.round, closer: closer.id, pens });
     this.roundPens = {};
     this.offered = null;
-    for (const p of this.players) { p.hand = []; p.layout = []; p.ready = false; }
+    clearTimeout(this.botHandle);
+    for (const p of this.players) { p.hand = []; p.layout = []; p.ready = !!p.bot; } // les bots sont toujours prêts
     this.turnPhase = null;
     this.deadline = null;
     const left = this.active();
@@ -449,6 +535,11 @@ class Room {
       this.winner = left[0] ? left[0].id : closer.id;
     } else {
       this.phase = 'roundEnd';
+      // Plus aucun humain en jeu (tous éliminés) : personne ne cliquera « prêt », les bots enchaînent.
+      if (!left.some((q) => !q.bot)) {
+        this.nextHandle = setTimeout(() => this.maybeStartNext(), NEXT_ROUND_BOTS_MS * BOT_FACTOR);
+        this.nextHandle.unref();
+      }
     }
     this.push([{ e: 'close', by: closer.id, discard: discardId }]);
   }
@@ -483,6 +574,7 @@ class Room {
 
   finishGame(ev = []) {
     clearTimeout(this.timerHandle);
+    clearTimeout(this.botHandle);
     const left = this.active();
     this.phase = 'gameOver';
     this.winner = left[0] ? left[0].id : null;
@@ -514,7 +606,7 @@ class Room {
       starter: this.starter >= 0 && this.players[this.starter] ? this.players[this.starter].id : null,
       players: this.players.map((q) => ({
         id: q.id, name: q.name, score: q.score, eliminated: q.eliminated, left: q.left,
-        connected: q.connected, count: q.hand.length, ready: q.ready,
+        connected: q.connected, count: q.hand.length, ready: q.ready, bot: !!q.bot,
       })),
       turn: turnP ? turnP.id : null,
       turnPhase: turnP ? this.turnPhase : null,
@@ -544,6 +636,8 @@ class Room {
 
   destroy() {
     clearTimeout(this.timerHandle);
+    clearTimeout(this.botHandle);
+    clearTimeout(this.nextHandle);
     for (const p of this.players) clearTimeout(p.removeTimer);
   }
 }
