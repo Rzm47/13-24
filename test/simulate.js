@@ -1,5 +1,6 @@
 'use strict';
 /* Simulation de parties complètes avec de vrais clients WebSocket. */
+process.env.T1324_BOT_FACTOR = process.env.T1324_BOT_FACTOR || '0.02'; // bots rapides pour la simulation
 const assert = require('node:assert/strict');
 const { server, rooms } = require('../server/index.js');
 const R = require('../public/js/rules.js');
@@ -48,7 +49,7 @@ function decide(c, opts) {
   return { t: 'discard', card: pick };
 }
 
-function invariants(c) {
+function invariants(c, deckTotal) {
   const s = c.state;
   if (!s) return;
   // Confidentialité : seul mon jeu est transmis
@@ -57,23 +58,34 @@ function invariants(c) {
   if (s.phase === 'playing') {
     const inHands = s.players.reduce((n, p) => n + p.count, 0);
     const total = s.pile + s.dead + (s.offered ? 1 : 0) + inHands;
-    assert.equal(total, 106, `conservation des cartes (pile ${s.pile} + dead ${s.dead} + offerte ${s.offered ? 1 : 0} + mains ${inHands})`);
+    assert.equal(total, deckTotal, `conservation des cartes (pile ${s.pile} + dead ${s.dead} + offerte ${s.offered ? 1 : 0} + mains ${inHands})`);
     const me = s.players.find((p) => p.id === s.you);
     if (!me.eliminated) assert.equal(s.hand.flat().length, me.count, 'ma disposition = ma main');
   }
 }
 
+/** n = humains (robots gloutons côté client), opts.bots = bots du serveur, opts.jokers = 0..4 */
 async function playGame(n, opts = {}) {
   const port = server.address().port;
+  const bots = opts.bots || 0;
+  const jokers = opts.jokers === undefined ? 2 : opts.jokers;
+  const deckTotal = 104 + jokers;
+  const seats = n + bots;
   const cs = [];
   for (let i = 0; i < n; i++) { const c = client(port, `J${i + 1}`); await c.ready; cs.push(c); }
   cs[0].send({ t: 'create', name: 'J1' });
   await until(() => cs[0].room);
   for (let i = 1; i < n; i++) { cs[i].send({ t: 'join', room: cs[0].room, name: `J${i + 1}` }); }
   await until(() => cs.every((c) => c.state && c.state.players.length === n));
+  for (let i = 0; i < bots; i++) cs[0].send({ t: 'addBot' });
+  await until(() => cs.every((c) => c.state.players.length === seats));
+  assert.equal(cs[0].state.players.filter((p) => p.bot).length, bots, 'les bots sont signalés');
+  cs[0].send({ t: 'settings', jokers });
   if (opts.timer) cs[0].send({ t: 'settings', timer: opts.timer });
+  await until(() => cs.every((c) => c.state.settings.jokers === jokers));
   cs[0].send({ t: 'start' });
   await until(() => cs.every((c) => c.state.phase === 'playing'));
+  assert.ok(cs[0].state.offered && cs[0].state.offered.by === null, 'une carte est retournée sur la défausse au départ');
 
   let turns = 0, rounds = 0, badCloses = 0, reshuffles = 0;
   const seenPhase = new Set();
@@ -83,7 +95,7 @@ async function playGame(n, opts = {}) {
   for (const c of cs) {
     c.onState = (st) => {
       assert.ok(st.seq >= lastSeq - 1000);
-      invariants(c);
+      invariants(c, deckTotal);
       seenPhase.add(st.phase);
       if (st.events.some((e) => e.e === 'badClose')) badCloses++;
       if (st.events.some((e) => e.e === 'reshuffle')) reshuffles++;
@@ -131,7 +143,7 @@ async function playGame(n, opts = {}) {
       assert.equal(fresh.id, victim.id, 'même identité après reconnexion');
       cs[1] = fresh;
     }
-    const actor = cs.find((c) => c.state && c.state.phase === 'playing' && c.state.turn === c.id);
+    const actor = cs.find((c) => c.state && c.state.phase === 'playing' && c.state.turn === c.id && !c.state.players.find((p) => p.id === c.id).eliminated);
     if (!actor) { await wait(5); continue; }
     const act = decide(actor, opts);
     if (!act) { await wait(5); continue; }
@@ -149,7 +161,7 @@ async function playGame(n, opts = {}) {
   assert.equal(final.players.filter((p) => !p.eliminated).length, 1);
   assert.equal(final.players.find((p) => p.id === final.winner).eliminated, false);
   for (const c of cs) c.ws.close();
-  return { turns, rounds, badCloses, reshuffles, winner: final.players.find((p) => p.id === final.winner).name, scores: final.players.map((p) => p.score) };
+  return { jokers, bots, turns, rounds, badCloses, reshuffles, winner: final.players.find((p) => p.id === final.winner).name, scores: final.players.map((p) => p.score) };
 }
 
 (async () => {
@@ -159,6 +171,16 @@ async function playGame(n, opts = {}) {
     const r = await playGame(n, { badCloseChance: 0.04, reconnect: n === 3 });
     results.push({ joueurs: n, ...r });
     console.log(`✔ ${n} joueurs :`, JSON.stringify(r));
+  }
+  // Jokers réglables : de 0 à 4
+  for (const jokers of [0, 1, 3, 4]) {
+    const r = await playGame(3, { jokers });
+    console.log(`✔ 3 joueurs, ${jokers} joker(s) :`, JSON.stringify(r));
+  }
+  // Un humain seul contre des bots, puis un salon mixte plein
+  for (const [n, bots] of [[1, 1], [1, 3], [2, 4], [1, 5]]) {
+    const r = await playGame(n, { bots, jokers: 2 });
+    console.log(`✔ ${n} humain(s) + ${bots} bot(s) :`, JSON.stringify(r));
   }
   console.log('Simulation terminée sans erreur.');
   process.exit(0);
