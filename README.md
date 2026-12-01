@@ -1,6 +1,6 @@
 # 13-24 — le jeu de cartes en ligne
 
-Variante de Rami pour **2 à 6 joueurs** (106 cartes, 13 cartes chacun, élimination à 24 points).
+Variante de Rami pour **2 à 6 joueurs** (104 cartes + 0 à 4 jokers au choix du créateur de la salle, 2 par défaut ; 13 cartes chacun ; élimination à 24 points ; bots possibles pour compléter la table).
 Chaque joueur se connecte depuis **son propre appareil** (téléphone, tablette ou ordinateur) avec un simple navigateur : rien à installer.
 Interface en **français** (par défaut), **العربية** (affichage de droite à gauche) et **English**.
 

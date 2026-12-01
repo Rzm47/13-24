@@ -6,7 +6,7 @@
   "main": "server/index.js",
   "scripts": {
     "start": "node server/index.js",
-    "test": "node --test test/rules.test.js test/server.test.js"
+    "test": "node --test test/rules.test.js test/server.test.js test/bot.test.js"
   },
   "engines": { "node": ">=18" },
   "license": "UNLICENSED"
