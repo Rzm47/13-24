@@ -5,7 +5,7 @@
   const fr = {
     tagline: 'Le Rami en ligne, de 2 à 6 joueurs',
     yourName: 'Votre prénom',
-    namePh: 'Ex. : Amine',
+    namePh: 'Ex. : Nadir',
     create: 'Créer une partie',
     or: 'ou',
     codePh: 'Code',
@@ -151,7 +151,7 @@
   const en = {
     tagline: 'Online Rummy for 2 to 6 players',
     yourName: 'Your name',
-    namePh: 'e.g. Sam',
+    namePh: 'e.g. John',
     create: 'Create a game',
     or: 'or',
     codePh: 'Code',
@@ -297,7 +297,7 @@
   const ar = {
     tagline: 'لعبة الرامي أونلاين من 2 إلى 6 لاعبين',
     yourName: 'اسمك',
-    namePh: 'مثال: أمين',
+    namePh: 'مثال: نادر',
     create: 'إنشاء لعبة',
     or: 'أو',
     codePh: 'الرمز',
