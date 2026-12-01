@@ -12,7 +12,14 @@ const MIN_PLAYERS = 2;
 const TIMERS = [0, 30, 60, 90, 120];
 const GRACE_DISCONNECT_MS = Number(process.env.T1324_GRACE_MS) || 15000; // un joueur déconnecté pendant son tour est « joué » automatiquement
 const LOBBY_GRACE_MS = 20000;
-const BOT_NAMES = ['Nour', 'Sami', 'Lina', 'Yanis', 'Inès', 'Karim', 'Maya', 'Adam', 'Salma', 'Walid'];
+// Prénoms des bots, en trois familles pour qu'une table ne ressemble pas à une liste d'un seul pays.
+// Noms courts (7 lettres max) : ils doivent tenir dans les vignettes des adversaires.
+const BOT_POOLS = [
+  ['Nour', 'Sami', 'Lina', 'Karim', 'Salma', 'Walid', 'Yasmine', 'Mehdi', 'Amel', 'Rayan', 'Dalia', 'Hakim', 'Soraya', 'Idris', 'Leïla', 'Tarek', 'Meriem', 'Anis'],
+  ['Camille', 'Hugo', 'Élodie', 'Mathis', 'Chloé', 'Louis', 'Julie', 'Théo', 'Giulia', 'Marco', 'Elena', 'Lukas', 'Sofia', 'Mateo', 'Anna', 'Piotr', 'Inès', 'Paul'],
+  ['Emma', 'Jack', 'Olivia', 'Noah', 'Ava', 'Ethan', 'Mia', 'Aiko', 'Kenji', 'Priya', 'Arjun', 'Amara', 'Kwame', 'Zara', 'Omar', 'Lucas', 'Nina', 'Diego'],
+];
+const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const BOT_DRAW_MS = [1100, 2000];     // le bot « réfléchit » avant de piocher…
 const BOT_DISCARD_MS = [900, 1600];   // …puis avant de défausser, pour qu'on puisse suivre
 const BOT_FACTOR = process.env.T1324_BOT_FACTOR !== undefined ? Number(process.env.T1324_BOT_FACTOR) : 1; // 0 = instantané (tests)
@@ -90,12 +97,28 @@ class Room {
     };
   }
 
+  /**
+   * Prénom varié pour un nouveau bot : on prend dans la famille la moins représentée à la table,
+   * sans reprendre un prénom déjà présent (même sans accents ni majuscules) ni, si possible, une initiale déjà prise.
+   */
+  pickBotName() {
+    const taken = new Set(this.players.map((q) => plain(q.name)));
+    const initials = new Set([...taken].map((n) => n[0]));
+    const count = BOT_POOLS.map((pool) => this.players.filter((q) => q.bot && pool.includes(q.name)).length);
+    const order = BOT_POOLS.map((_, i) => i).sort((a, b) => count[a] - count[b] || rndInt(3) - 1);
+    const ok = (n) => !taken.has(plain(n));
+    for (const strict of [true, false]) {
+      for (const i of order) {
+        const cands = BOT_POOLS[i].filter((n) => ok(n) && (!strict || !initials.has(plain(n)[0])));
+        if (cands.length) return cands[rndInt(cands.length)];
+      }
+    }
+    return `Bot ${this.nextPid}`;
+  }
+
   /** Ajoute un joueur contrôlé par le serveur (toujours « connecté »). */
   addBot() {
-    const used = new Set(this.players.map((q) => q.name));
-    const free = BOT_NAMES.filter((n) => !used.has(n));
-    const name = free.length ? free[rndInt(free.length)] : `Bot ${this.nextPid}`;
-    const p = this.makePlayer(name);
+    const p = this.makePlayer(this.pickBotName());
     p.bot = true;
     p.connected = true;
     this.players.push(p);
@@ -642,4 +665,4 @@ class Room {
   }
 }
 
-module.exports = { Room, MAX_PLAYERS, MIN_PLAYERS, cleanName, TIMERS };
+module.exports = { Room, MAX_PLAYERS, MIN_PLAYERS, cleanName, TIMERS, BOT_POOLS };
